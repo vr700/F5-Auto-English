@@ -78,7 +78,7 @@ if errorlevel 1 (
 )
 
 echo [5/10] Removing torchcodec on Windows (if present)...
-"%PIP_EXE%" uninstall -y torchcodec
+"%PYTHON_EXE%" -m pip uninstall -y torchcodec
 if errorlevel 1 (
     echo Warning: torchcodec uninstall step returned a non-zero code.
 )
@@ -105,6 +105,9 @@ if errorlevel 1 (
     exit /b 1
 )
 :CUDA_WHEEL_INSTALLED
+
+echo [7.5/10] Ensuring torchcodec remains removed after installs...
+"%PYTHON_EXE%" -m pip uninstall -y torchcodec
 
 echo [8/10] Validating CUDA availability...
 "%PYTHON_EXE%" -c "import torch; print('torch', torch.__version__); print('cuda_available', torch.cuda.is_available()); print('cuda_version', torch.version.cuda); print('device_count', torch.cuda.device_count()); print('gpu', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'no-gpu')"

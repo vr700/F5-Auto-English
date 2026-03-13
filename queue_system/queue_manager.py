@@ -3,6 +3,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+import traceback
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -39,6 +40,8 @@ class QueueManager:
         self._lock = threading.Lock()
         self._running_event = threading.Event()
         self._shutdown_event = threading.Event()
+        self._active_job_id: int | None = None
+        self._discard_active_result = False
 
         self._worker_thread = threading.Thread(target=self._worker_loop, name="tts-queue-worker", daemon=True)
         self._worker_thread.start()
@@ -67,6 +70,27 @@ class QueueManager:
 
     def stop(self) -> None:
         self._running_event.clear()
+
+    def clear_all(self) -> str:
+        self._running_event.clear()
+        with self._lock:
+            active = self._active_job_id is not None
+            self._discard_active_result = active
+
+            while True:
+                try:
+                    self._queue.get_nowait()
+                    self._queue.task_done()
+                except queue.Empty:
+                    break
+
+            cleared = len(self._jobs)
+            self._jobs.clear()
+            self._job_by_id.clear()
+
+        if active:
+            return f"Queue cleared ({cleared} items). Active job was cancelled."
+        return f"Queue cleared ({cleared} items)."
 
     def shutdown(self) -> None:
         self._running_event.clear()
@@ -129,6 +153,7 @@ class QueueManager:
                     continue
                 job.status = "processing"
                 job.error = ""
+                self._active_job_id = job_id
 
             try:
                 if processor is None:
@@ -136,15 +161,29 @@ class QueueManager:
 
                 sample_rate, waveform = processor(job.text)
                 with self._lock:
-                    output_path = self._next_output_path()
+                    should_discard = self._discard_active_result or job_id not in self._job_by_id
+                    if not should_discard:
+                        output_path = self._next_output_path()
+
+                if should_discard:
+                    continue
+
                 sf.write(str(output_path), waveform, sample_rate)
 
                 with self._lock:
-                    job.status = "finished"
-                    job.output_file = str(output_path)
-            except Exception as exc:                
+                    if job_id in self._job_by_id:
+                        job.status = "finished"
+                        job.output_file = str(output_path)
+            except Exception as exc:
+                tb = traceback.format_exc()
+                print(f"[QueueWorker] Job {job_id} failed:\n{tb}", flush=True)
                 with self._lock:
-                    job.status = "failed"
-                    job.error = str(exc)
+                    if job_id in self._job_by_id:
+                        job.status = "failed"
+                        job.error = f"{type(exc).__name__}: {exc}"
             finally:
+                with self._lock:
+                    if self._active_job_id == job_id:
+                        self._active_job_id = None
+                    self._discard_active_result = False
                 self._queue.task_done()

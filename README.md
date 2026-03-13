@@ -1,50 +1,107 @@
 # F5-Auto-English
 
-## Description
-Independent queue-based Gradio app built from the English F5-TTS inference code.
+Independent queue-based English F5-TTS app with script-mode parsing.
 
-F5-Auto-English is an enhanced interface for F5-TTS designed for fast batch voice generation.
+## Features
 
-This project improves the original F5-TTS experience with a production-ready workflow focused on script narration, automation, and GPU performance.
+- FIFO text-to-speech queue (`queue.Queue` + background worker)
+- One-job-at-a-time processing (`pending`, `processing`, `finished`, `failed`)
+- Automatic continue-on-failure behavior
+- Auto-save WAV outputs to `outputs/` with incremental names:
+  - `default.wav`, `default1.wav`, `default2.wav`, ...
+- Script mode parser for mixed narration + cards
 
-### Key Features
+## Project Structure
 
-• Automatic processing queue for batch TTS generation  
-• Script mode that parses narration while ignoring SFX (`&`) and image (`%`) cards  
-• Improved and cleaner Gradio interface  
-• GPU-optimized setup for fast inference  
-• Simple Windows installer with automatic environment setup  
-• Automatic file naming and output management  
-• Quick access button to open the output folder  
+```text
+F5-Auto-English/
+  app/
+    src/
+      f5_tts/                  # copied from English Pinokio source
+    queue_app.py               # Gradio queue UI
+    script_parser.py           # script-mode parser
+    script_parser_test_cases.py
+  queue_system/
+    queue_manager.py
+  outputs/
+  install.bat
+  run.bat
+  run.py
+```
 
-### This tool is especially useful for
+## Run
 
-• YouTube narration pipelines  
-• Horror story narration  
-• Podcast and audiobook generation  
-• Automated content production  
+From `E:\Lepor\Lepor Voices\F5-Auto-English`:
 
-The original **F5-TTS** project remains the core inference engine.  
-This repository focuses on usability, automation, and workflow improvements.
+```bash
+install.bat
+run.bat
+```
 
----
+Optional:
 
-## Installation
+```bash
+run.bat --host 0.0.0.0 --port 7860 --share
+```
 
-1. Clone the repository  
-2. Open the folder  
-3. Run **install.bat**  
-4. Once installation finishes, start the app with **run.bat**
+## Queue Workflow
 
----
+1. Paste text.
+2. Click `Add to Queue`.
+3. Click `Start Queue`.
+4. Jobs run in FIFO order, one at a time.
+5. `Stop Queue` pauses after the current job.
 
-## Credits
+## Script Format Mode
 
-This project is based on the original F5-TTS project.
+Enable checkbox `Script mode (supports % image % and & sfx &)`.
 
-Original repository:
-https://github.com/SWivid/F5-TTS
+- `% ... %` is treated as an image card boundary.
+- `& ... &` is treated as an SFX card boundary.
+- Cards are ignored for TTS.
+- Narration between card boundaries is split into independent queue jobs.
+- Consecutive cards do not create empty jobs.
+- Empty/whitespace narration is discarded.
 
-All credit for the core model and inference pipeline goes to the original authors.
-This repository focuses on usability improvements such as queue processing,
-script parsing, and UI enhancements.
+Example:
+
+```text
+% z-image-turbo_0001 %
+Hay lugares que desaparecen...
+& \4. Terror Kick\Bats Kick.wav &
+Uno de esos lugares estaba...
+& \4. Terror Kick\HitStereo.wav &
+% z-image-turbo_0003 %
+Durante años todo parecía normal...
+```
+
+Resulting jobs:
+1. `Hay lugares que desaparecen...`
+2. `Uno de esos lugares estaba...`
+3. `Durante años todo parecía normal...`
+
+## Performance / GPU
+
+- `install.bat` installs CUDA PyTorch wheels (`cu121`, fallback `cu118`) using official PyTorch index URLs.
+- On NVIDIA systems, install should report `cuda_available True` and print GPU name.
+- If CUDA is still false: run `nvidia-smi`, verify NVIDIA driver status/PATH, and re-run `install.bat`.
+- PyTorch wheels include CUDA runtime components; local CUDA toolkit is not required.
+
+## Windows Notes
+
+- `torchcodec` is removed in `install.bat` to avoid common DLL/FFmpeg runtime issues on Windows.
+- Fallback audio backends are installed/updated: `soundfile`, `librosa`.
+
+## Validation Commands
+
+```bash
+.\.venv\Scripts\python.exe -c "import torch; print(torch.__version__); print(torch.cuda.is_available())"
+.\.venv\Scripts\python.exe -c "from f5_tts.infer.infer_gradio import infer; print('infer ok')"
+```
+
+Parser checks:
+
+```bash
+.\.venv\Scripts\python.exe -c "from app.script_parser import ParseNarrationSegments; s='% a %\nHello\n& \sfx\hit.wav &\nWorld'; print(ParseNarrationSegments(s))"
+.\.venv\Scripts\python.exe .\app\script_parser_test_cases.py
+```

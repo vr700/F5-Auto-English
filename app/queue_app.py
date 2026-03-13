@@ -171,6 +171,11 @@ def stop_queue():
     return "Queue stopped. Current running item will finish; pending items stay queued.", _table_rows(), _queue_state_text()
 
 
+def empty_queue():
+    message = queue_manager.clear_all()
+    return message, _table_rows(), _queue_state_text()
+
+
 def refresh_queue_view():
     return _table_rows(), _queue_state_text()
 
@@ -193,7 +198,7 @@ def open_outputs_folder():
 
 
 def create_app() -> gr.Blocks:
-    with gr.Blocks(title="F5 Auto English Queue", css=CUSTOM_CSS, elem_id="app-shell") as demo:
+    with gr.Blocks(title="F5 Auto English Queue", elem_id="app-shell") as demo:
         with gr.Row(elem_id="top-grid", equal_height=True):
             with gr.Column(scale=5):
                 with gr.Group(elem_classes="panel"):
@@ -211,7 +216,7 @@ def create_app() -> gr.Blocks:
                         label="Cross-Fade Duration (s)",
                         minimum=0.0,
                         maximum=1.0,
-                        value=0.15,
+                        value=0.3,
                         step=0.01,
                     )
                     speed_input = gr.Slider(label="Speed", minimum=0.3, maximum=2.0, value=1.0, step=0.1)
@@ -238,7 +243,7 @@ def create_app() -> gr.Blocks:
             text_input = gr.Textbox(label="Text Input", lines=10, placeholder="Paste text and click Add to Queue.")
             script_mode_checkbox = gr.Checkbox(
                 label="Script mode (supports % image % and & sfx &)",
-                value=False,
+                value=True,
             )
             status_message = gr.Textbox(label="Action Status", value="", interactive=False)
 
@@ -249,7 +254,7 @@ def create_app() -> gr.Blocks:
             add_btn = gr.Button("Add to Queue", variant="primary")
             start_btn = gr.Button("Start Queue")
             stop_btn = gr.Button("Stop Queue")
-            refresh_btn = gr.Button("Refresh")
+            empty_queue_btn = gr.Button("Empty Queue")
             open_outputs_btn = gr.Button("Open Outputs Folder")
 
         add_btn.click(
@@ -276,10 +281,10 @@ def create_app() -> gr.Blocks:
             inputs=[],
             outputs=[status_message, queue_table, queue_state],
         )
-        refresh_btn.click(
-            refresh_queue_view,
+        empty_queue_btn.click(
+            empty_queue,
             inputs=[],
-            outputs=[queue_table, queue_state],
+            outputs=[status_message, queue_table, queue_state],
             queue=False,
         )
         open_outputs_btn.click(

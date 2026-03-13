@@ -11,6 +11,7 @@ sys.path.append(f"{os.path.dirname(os.path.abspath(__file__))}/../../third_party
 import hashlib
 import re
 import tempfile
+import traceback
 from importlib.resources import files
 
 import matplotlib
@@ -149,7 +150,19 @@ def load_vocoder(vocoder_name="vocos", is_local=False, local_path="", device=dev
 asr_pipe = None
 
 
+def _disable_torchcodec_for_transformers_on_windows():
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        from transformers.pipelines import automatic_speech_recognition as asr_pipeline_mod
+
+        asr_pipeline_mod.is_torchcodec_available = lambda: False
+        print("ASR runtime: torchcodec disabled on Windows.")
+    except Exception as exc:
+        print(f"ASR runtime warning: could not patch torchcodec availability: {exc}")
+
 def initialize_asr_pipeline(device: str = device, dtype=None):
+    _disable_torchcodec_for_transformers_on_windows()
     if dtype is None:
         dtype = (
             torch.float16
@@ -162,7 +175,7 @@ def initialize_asr_pipeline(device: str = device, dtype=None):
     asr_pipe = pipeline(
         "automatic-speech-recognition",
         model="openai/whisper-large-v3-turbo",
-        torch_dtype=dtype,
+        dtype=dtype,
         device=device,
     )
 
@@ -183,13 +196,15 @@ def transcribe(ref_audio, language=None):
             asr_input = {"array": audio_array.astype(np.float32), "sampling_rate": int(audio_sr)}
         except Exception:
             asr_input = ref_audio
-    return asr_pipe(
-        asr_input,
-        chunk_length_s=30,
-        batch_size=128,
-        generate_kwargs={"task": "transcribe", "language": language} if language else {"task": "transcribe"},
-        return_timestamps=False,
-    )["text"].strip()
+    try:
+        return asr_pipe(
+            asr_input,
+            generate_kwargs={"task": "transcribe", "language": language} if language else {"task": "transcribe"},
+            return_timestamps=False,
+        )["text"].strip()
+    except Exception:
+        print("[ASR] Transcription failed:\n" + traceback.format_exc(), flush=True)
+        raise
 
 
 # load model checkpoint for inference
